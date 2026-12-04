@@ -164,10 +164,33 @@ impl App {
     }
 
     fn open(&mut self, screen: Screen) {
-        if self.screen != Screen::Welcome && self.screen != Screen::Settings {
+        if self.screen == Screen::Welcome {
+            // Leaving the welcome any way at all counts as having seen it.
+            self.mark_welcome_seen();
+        } else if self.screen != Screen::Settings {
             self.back = self.screen;
         }
         self.screen = screen;
+    }
+
+    fn mark_welcome_seen(&mut self) {
+        if !self.settings.welcome_seen {
+            self.settings.welcome_seen = true;
+            self.save_settings();
+        }
+    }
+
+    /// Returns from Welcome or Settings. A run queued from the command line
+    /// starts here; with nothing to show on the run screen, go to the form.
+    fn go_back(&mut self) {
+        self.screen = self.back;
+        if self.screen == Screen::Run && self.run.is_none() {
+            if self.pending.is_some() {
+                self.start_pending();
+            } else {
+                self.screen = Screen::Setup;
+            }
+        }
     }
 
     fn save_settings(&mut self) {
@@ -205,14 +228,8 @@ impl App {
         match key.code {
             KeyCode::Char('q') => self.quit(),
             KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Esc => {
-                if !self.settings.welcome_seen {
-                    self.settings.welcome_seen = true;
-                    self.save_settings();
-                }
-                self.screen = self.back;
-                if self.screen == Screen::Run && self.run.is_none() {
-                    self.start_pending();
-                }
+                self.mark_welcome_seen();
+                self.go_back();
             }
             _ => {}
         }
@@ -298,7 +315,7 @@ impl App {
             KeyCode::Right | KeyCode::Char(' ') => self.adjust(true),
             KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') | KeyCode::Char('s') => {
                 self.save_settings();
-                self.screen = self.back;
+                self.go_back();
             }
             _ => {}
         }
@@ -372,4 +389,31 @@ pub fn run_tui(app: &mut App) -> Result<()> {
     })();
     ratatui::restore();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regression: F2 on the first-run welcome, then closing settings, left
+    /// `welcome_seen` false and the command-line run never started.
+    #[test]
+    fn settings_from_welcome_starts_the_queued_run() {
+        let dir = std::env::temp_dir().join(format!("surge-app-{}", std::process::id()));
+        // SAFETY: the only test in this binary that reads SURGE_CONFIG.
+        unsafe { std::env::set_var("SURGE_CONFIG", dir.join("config.toml")) };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut plan = Plan::new("http://127.0.0.1:9/");
+        plan.duration = Duration::from_millis(50);
+        let mut app = App::new(rt.handle().clone(), Settings::default(), plan, true);
+        assert_eq!(app.screen, Screen::Welcome);
+
+        app.on_key(KeyEvent::from(KeyCode::F(2)));
+        app.on_key(KeyEvent::from(KeyCode::Esc));
+
+        assert_eq!(app.screen, Screen::Run);
+        assert!(app.run.is_some());
+        assert!(app.settings.welcome_seen);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -17,7 +17,7 @@ use ratatui::widgets::{
 };
 
 use crate::app::{App, FIELDS, SETTINGS, Screen};
-use crate::engine::{Live, Plan};
+use crate::engine::{Live, Plan, Point};
 use crate::theme::Theme;
 
 pub fn draw(f: &mut Frame, app: &App) {
@@ -161,16 +161,21 @@ fn setup(f: &mut Frame, app: &App, area: Rect) {
             Span::styled(if focused { "› " } else { "  " }, t.title),
             Span::styled(format!("{label:<24}"), if focused { t.text } else { t.dim }),
             Span::styled(
-                format!("{value}{cursor}"),
-                if focused { t.value } else { t.text },
+                value.clone(),
+                match (focused, app.form.fresh) {
+                    (true, true) => t.selected,
+                    (true, false) => t.value,
+                    _ => t.text,
+                },
             ),
+            Span::styled(cursor, t.value),
         ]));
     }
     lines.push(Line::default());
     match &app.form.error {
         Some(e) => lines.push(Line::styled(format!("  {e}"), t.bad)),
         None => lines.push(Line::styled(
-            "  Durations take ms, s, m or h. Rate 0 sends as fast as it can.",
+            "  Type to replace the highlighted value. Durations take ms, s, m or h.",
             t.dim,
         )),
     }
@@ -186,6 +191,8 @@ fn setup(f: &mut Frame, app: &App, area: Rect) {
         &[
             ("Enter", "start"),
             ("Tab", "next field"),
+            ("←→", "step value"),
+            ("Del", "clear"),
             ("F2", "settings"),
             ("F1", "about"),
             ("Esc", "quit"),
@@ -268,7 +275,7 @@ fn run(f: &mut Frame, app: &App, area: Rect) {
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(bottom);
     run_percentiles(f, app, &live, left);
-    run_status(f, app, &live, right);
+    run_status(f, app, &r.plan, &live, right);
 
     if finished {
         footer(
@@ -532,7 +539,7 @@ fn run_percentiles(f: &mut Frame, app: &App, live: &Live, area: Rect) {
     f.render_widget(table, area);
 }
 
-fn run_status(f: &mut Frame, app: &App, live: &Live, area: Rect) {
+fn run_status(f: &mut Frame, app: &App, plan: &Plan, live: &Live, area: Rect) {
     let t = &app.theme;
     let [codes, spark] =
         Layout::horizontal([Constraint::Length(26), Constraint::Min(0)]).areas(area);
@@ -562,16 +569,8 @@ fn run_status(f: &mut Frame, app: &App, live: &Live, area: Rect) {
     }
     f.render_widget(Paragraph::new(lines).block(panel(t, "responses")), codes);
 
-    let width = spark.width.saturating_sub(2) as usize;
-    let data: Vec<u64> = live
-        .timeline
-        .iter()
-        .rev()
-        .take(width)
-        .rev()
-        .map(|p| p.requests)
-        .collect();
-    let peak = data.iter().copied().max().unwrap_or(0);
+    let data = spark_columns(&live.timeline, plan, spark.width.saturating_sub(2) as usize);
+    let peak = live.timeline.iter().map(|p| p.requests).max().unwrap_or(0);
     let title = format!("throughput, peak {}/s", fmt_count(peak));
     f.render_widget(
         Sparkline::default()
@@ -580,4 +579,26 @@ fn run_status(f: &mut Frame, app: &App, live: &Live, area: Rect) {
             .style(Style::default().fg(t.service)),
         spark,
     );
+}
+
+/// Requests per second resampled to `width` columns over the same time span
+/// as the latency chart (the planned duration, or longer if the run ran
+/// over), so bars line up with the chart and fill the panel when the run
+/// ends. A column spanning several seconds shows the busiest one.
+fn spark_columns(timeline: &[Point], plan: &Plan, width: usize) -> Vec<u64> {
+    let n = timeline.len();
+    let total = (plan.duration.as_secs_f64().ceil() as usize).max(n).max(1);
+    (0..width)
+        .map_while(|c| {
+            let lo = c * total / width;
+            let hi = ((c + 1) * total / width).max(lo + 1).min(n);
+            (lo < n).then(|| {
+                timeline[lo..hi]
+                    .iter()
+                    .map(|p| p.requests)
+                    .max()
+                    .unwrap_or(0)
+            })
+        })
+        .collect()
 }

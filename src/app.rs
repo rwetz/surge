@@ -34,6 +34,31 @@ pub struct Form {
     pub values: [String; 4],
     pub cursor: usize,
     pub error: Option<String>,
+    /// The focused field hasn't been typed in since it got focus, so the
+    /// first character replaces its value instead of appending to it.
+    pub fresh: bool,
+}
+
+const RATES: [u64; 10] = [
+    0, 100, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000,
+];
+const CONNECTIONS: [usize; 9] = [1, 10, 25, 50, 64, 100, 200, 500, 1_000];
+const DURATIONS: [u64; 8] = [5, 10, 15, 30, 60, 120, 300, 600];
+
+/// The next value in `list` above (or below) `cur`, stopping at the ends.
+fn step<T: Copy + PartialOrd>(list: &[T], cur: T, up: bool) -> T {
+    if up {
+        list.iter()
+            .copied()
+            .find(|&v| v > cur)
+            .unwrap_or(list[list.len() - 1])
+    } else {
+        list.iter()
+            .rev()
+            .copied()
+            .find(|&v| v < cur)
+            .unwrap_or(list[0])
+    }
 }
 
 /// The rows of the settings screen, in order.
@@ -82,6 +107,7 @@ impl App {
                 template.connections.to_string(),
                 format!("{}s", template.duration.as_secs_f64()),
             ],
+            fresh: true,
             ..Form::default()
         };
         let next = if start_now {
@@ -237,16 +263,46 @@ impl App {
 
     fn setup_key(&mut self, key: KeyEvent) {
         let f = &mut self.form;
+        let n = FIELDS.len();
         match key.code {
             KeyCode::Esc => self.quit(),
-            KeyCode::Tab | KeyCode::Down => f.cursor = (f.cursor + 1) % FIELDS.len(),
+            KeyCode::Tab | KeyCode::Down => {
+                f.cursor = (f.cursor + 1) % n;
+                f.fresh = true;
+            }
             KeyCode::BackTab | KeyCode::Up => {
-                f.cursor = (f.cursor + FIELDS.len() - 1) % FIELDS.len()
+                f.cursor = (f.cursor + n - 1) % n;
+                f.fresh = true;
             }
             KeyCode::Backspace => {
                 f.values[f.cursor].pop();
+                f.fresh = false;
             }
-            KeyCode::Char(c) => f.values[f.cursor].push(c),
+            KeyCode::Delete => {
+                f.values[f.cursor].clear();
+                f.fresh = false;
+            }
+            KeyCode::Left | KeyCode::Right => {
+                let up = key.code == KeyCode::Right;
+                let v = &mut f.values[f.cursor];
+                match f.cursor {
+                    1 => *v = step(&RATES, v.trim().parse().unwrap_or(0), up).to_string(),
+                    2 => *v = step(&CONNECTIONS, v.trim().parse().unwrap_or(0), up).to_string(),
+                    3 => {
+                        let secs = engine::parse_duration(v).map(|d| d.as_secs()).unwrap_or(0);
+                        *v = format!("{}s", step(&DURATIONS, secs, up));
+                    }
+                    _ => {}
+                }
+                f.fresh = true;
+            }
+            KeyCode::Char(c) => {
+                if f.fresh {
+                    f.values[f.cursor].clear();
+                    f.fresh = false;
+                }
+                f.values[f.cursor].push(c);
+            }
             KeyCode::Enter => match self.plan_from_form() {
                 Ok(plan) => {
                     self.form.error = None;
@@ -318,20 +374,6 @@ impl App {
     }
 
     fn adjust(&mut self, up: bool) {
-        fn step<T: Copy + PartialOrd>(list: &[T], cur: T, up: bool) -> T {
-            if up {
-                list.iter()
-                    .copied()
-                    .find(|&v| v > cur)
-                    .unwrap_or(list[list.len() - 1])
-            } else {
-                list.iter()
-                    .rev()
-                    .copied()
-                    .find(|&v| v < cur)
-                    .unwrap_or(list[0])
-            }
-        }
         let s = &mut self.settings;
         match self.settings_cursor {
             0 => {
@@ -411,5 +453,36 @@ mod tests {
         assert!(app.run.is_some());
         assert!(app.settings.welcome_seen);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn form_fields_replace_step_and_clear() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let settings = Settings {
+            welcome_seen: true,
+            ..Settings::default()
+        };
+        let mut app = App::new(rt.handle().clone(), settings, Plan::new(""), false);
+        let key = |app: &mut App, code| app.on_key(KeyEvent::from(code));
+
+        key(&mut app, KeyCode::Tab); // rate, 1000
+        key(&mut app, KeyCode::Char('5'));
+        key(&mut app, KeyCode::Char('0'));
+        assert_eq!(
+            app.form.values[1], "50",
+            "first key replaces, the next appends"
+        );
+
+        key(&mut app, KeyCode::Right);
+        assert_eq!(app.form.values[1], "100");
+
+        key(&mut app, KeyCode::Tab); // connections
+        key(&mut app, KeyCode::Delete);
+        key(&mut app, KeyCode::Char('8'));
+        assert_eq!(app.form.values[2], "8");
+
+        key(&mut app, KeyCode::Tab); // duration, 30s
+        key(&mut app, KeyCode::Left);
+        assert_eq!(app.form.values[3], "15s");
     }
 }

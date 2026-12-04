@@ -34,9 +34,9 @@ every six:
 
 | | latency | service time |
 |---|---|---|
-| p50 | 285 µs | 61 µs |
-| p90 | 352 ms | 271 µs |
-| p99 | **946 ms** | 531 µs |
+| p50 | 361 µs | 64 µs |
+| p90 | 352 ms | 295 µs |
+| p99 | **946 ms** | 555 µs |
 
 ## Features
 
@@ -60,7 +60,9 @@ every six:
 | Keys | |
 |---|---|
 | <kbd>Enter</kbd> | Start the run (new-run form) |
-| <kbd>Tab</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move between fields |
+| <kbd>Tab</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move between fields; typing replaces the highlighted value |
+| <kbd>←</kbd> <kbd>→</kbd> | Step rate, connections or duration through common values |
+| <kbd>Delete</kbd> | Clear the field |
 | <kbd>Esc</kbd> | Stop the run; back to the form once it's done |
 | <kbd>r</kbd> | Rerun with the same settings |
 | <kbd>n</kbd> | New run |

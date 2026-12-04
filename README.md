@@ -65,7 +65,7 @@ every six:
 | <kbd>r</kbd> | Rerun with the same settings |
 | <kbd>n</kbd> | New run |
 | <kbd>t</kbd> | Show or hide service time |
-| <kbd>e</kbd> | Export the run as JSON |
+| <kbd>e</kbd> | Export the run as JSON (`surge-<start time>.json`; pressing again updates it) |
 | <kbd>s</kbd> <kbd>F2</kbd> | Settings |
 | <kbd>?</kbd> <kbd>F1</kbd> | Welcome and about |
 | <kbd>q</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit |

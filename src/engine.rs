@@ -215,6 +215,9 @@ struct Ctx {
 pub struct Run {
     pub live: Arc<Mutex<Live>>,
     pub plan: Plan,
+    /// Wall-clock start, Unix seconds. Names the run's export file, so
+    /// exporting the same run twice overwrites one file.
+    pub started_unix: u64,
     stop: watch::Sender<bool>,
     done: Arc<AtomicBool>,
 }
@@ -299,7 +302,12 @@ pub fn start(rt: &Handle, plan: Plan) -> Result<Run> {
         done2.store(true, Ordering::Release);
     });
 
+    let started_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     Ok(Run {
+        started_unix,
         live,
         plan,
         stop: stop_tx,

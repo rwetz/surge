@@ -8,7 +8,7 @@
 //! without changing it, so the same `App` renders to a terminal or, for
 //! README captures, to an in-memory buffer.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use anyhow::Result;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -292,11 +292,7 @@ impl App {
     fn export(&mut self) {
         let Some(run) = &self.run else { return };
         let summary = Summary::new(&run.plan, &run.live.lock().unwrap());
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let path = format!("surge-{secs}.json");
+        let path = format!("surge-{}.json", run.started_unix);
         self.note = Some(match serde_json::to_string_pretty(&summary) {
             Ok(json) => match std::fs::write(&path, json) {
                 Ok(()) => format!("wrote {path}"),
